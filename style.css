@@ -29,30 +29,30 @@ button:active{transform:scale(.98)}
 
 .wrap{display:flex;flex-direction:column;gap:10px;width:100%;max-width:520px}
 
-/* ---------- Tablero ---------- */
+/* ---------- Tablero (cuadros perfectos) ---------- */
 #board{
-  display:grid;
-  grid-template-columns:repeat(8,1fr);
+  position:relative;
   width:100%;
   max-width:520px;
+  aspect-ratio:1/1;
   margin:0 auto;
   border-radius:10px;
   overflow:hidden;
   border:1px solid var(--line);
+  background:var(--dark);
+  container-type:inline-size;
   user-select:none;
   -webkit-user-select:none;
   touch-action:manipulation;
-  container-type:inline-size;
 }
 .sq{
-  position:relative;
-  aspect-ratio:1/1;
-  min-width:0;
-  min-height:0;
+  position:absolute;
+  width:12.5%;
+  height:12.5%;
   display:flex;
   align-items:center;
   justify-content:center;
-  font-size:min(9vw,46px);
+  font-size:min(9vw,44px);
   font-size:9.5cqw;
   line-height:1;
   cursor:pointer;
