@@ -1,8 +1,8 @@
 /* ---------------- Config ---------------- */
 const ENGINE_URLS = [
-  'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish-nnue-16-single.js',
-  'https://cdn.jsdelivr.net/npm/stockfish@16.0.0/src/stockfish.js',
-  'https://unpkg.com/stockfish@16.0.0/src/stockfish-nnue-16-single.js'
+  'https://cdn.jsdelivr.net/npm/stockfish.js@10.0.2/stockfish.js',
+  'https://unpkg.com/stockfish.js@10.0.2/stockfish.js',
+  'stockfish.js'
 ];
 const GLYPH = {p:'\u265F', n:'\u265E', b:'\u265D', r:'\u265C', q:'\u265B', k:'\u265A'};
 const VAL   = {p:100, n:320, b:330, r:500, q:900, k:0};
@@ -18,13 +18,13 @@ let thinking = false;
 let engine = null;
 let pendingPromo = null;
 
-/* ---------------- Tablero ---------------- */
 const boardEl = document.getElementById('board');
 const squares = {};
 ['a','b','c','d','e','f','g','h'].forEach(f=>{
   for(let r=1;r<=8;r++){ squares[f+r] = null; }
 });
 
+/* ---------------- Tablero ---------------- */
 function buildBoard(){
   boardEl.innerHTML = '';
   const files = ['a','b','c','d','e','f','g','h'];
@@ -32,13 +32,15 @@ function buildBoard(){
   const fOrder = humanColor === 'w' ? files : files.slice().reverse();
   const rOrder = humanColor === 'w' ? ranks : ranks.slice().reverse();
 
-  rOrder.forEach(r=>{
-    fOrder.forEach(f=>{
+  rOrder.forEach((r, row)=>{
+    fOrder.forEach((f, col)=>{
       const sq = f + r;
       const d = document.createElement('div');
       const isLight = (files.indexOf(f) + r) % 2 === 0;
       d.className = 'sq ' + (isLight ? 'light' : 'dark');
       d.dataset.sq = sq;
+      d.style.left = (col * 12.5) + '%';
+      d.style.top  = (row * 12.5) + '%';
       d.addEventListener('click', ()=>onSquare(sq));
       squares[sq] = d;
       boardEl.appendChild(d);
@@ -64,9 +66,10 @@ function render(){
     });
   });
 
-  document.querySelectorAll('.sq').forEach(e=>{
-    e.classList.remove('sel','last','check');
-  });
+  for(const sq in squares){
+    squares[sq].classList.remove('sel','last','check');
+  }
+
   if(lastMove){
     if(squares[lastMove.from]) squares[lastMove.from].classList.add('last');
     if(squares[lastMove.to])   squares[lastMove.to].classList.add('last');
@@ -77,7 +80,7 @@ function render(){
     const el = squares[m.to];
     if(!el) return;
     const mark = document.createElement('div');
-    mark.className = m.captured || m.flags.indexOf('e') >= 0 ? 'ring' : 'dot';
+    mark.className = (m.captured || m.flags.indexOf('e') >= 0) ? 'ring' : 'dot';
     el.appendChild(mark);
   });
 
@@ -93,8 +96,9 @@ function render(){
   const ranks = [8,7,6,5,4,3,2,1];
   const fOrder = humanColor === 'w' ? files : files.slice().reverse();
   const rOrder = humanColor === 'w' ? ranks : ranks.slice().reverse();
+
   fOrder.forEach(f=>{
-    const el = squares[f + rOrder[rOrder.length-1]];
+    const el = squares[f + rOrder[rOrder.length - 1]];
     if(!el) return;
     const s = document.createElement('span');
     s.className = 'coord f'; s.textContent = f; el.appendChild(s);
@@ -111,22 +115,24 @@ function render(){
 
 function renderMoves(){
   const h = game.history();
-  if(!h.length){ document.getElementById('moves').textContent = 'Sin jugadas todavía.'; return; }
+  const box = document.getElementById('moves');
+  if(!h.length){ box.textContent = 'Sin jugadas todavía.'; return; }
   let out = '';
   for(let i=0;i<h.length;i+=2){
     out += (i/2+1) + '. ' + h[i] + (h[i+1] ? ' ' + h[i+1] : '') + '  ';
   }
-  const box = document.getElementById('moves');
   box.textContent = out.trim();
   box.scrollTop = box.scrollHeight;
 }
 
-/* ---------------- Estado del juego ---------------- */
+/* ---------------- Estado ---------------- */
 function updateStatus(){
   const st = document.getElementById('status');
+
   if(game.in_checkmate()){
     const winner = game.turn() === 'w' ? 'negras' : 'blancas';
-    st.innerHTML = winner === (humanColor === 'w' ? 'blancas' : 'negras')
+    const mine = humanColor === 'w' ? 'blancas' : 'negras';
+    st.innerHTML = winner === mine
       ? '<b>Jaque mate. Ganaste.</b>'
       : '<b>Jaque mate. Perdiste.</b>';
     return;
@@ -185,13 +191,14 @@ document.getElementById('promo').addEventListener('click', e=>{
   const p = e.target.dataset.p;
   if(!p || !pendingPromo) return;
   document.getElementById('promo').classList.remove('on');
-  const {from, to} = pendingPromo;
+  const from = pendingPromo.from;
+  const to = pendingPromo.to;
   pendingPromo = null;
   playHuman(from, to, p);
 });
 
 function playHuman(from, to, promo){
-  const mv = game.move({from, to, promotion: promo});
+  const mv = game.move({from: from, to: to, promotion: promo});
   if(!mv) return;
   selected = null; legalForSel = [];
   lastMove = {from: mv.from, to: mv.to};
@@ -202,14 +209,21 @@ function playHuman(from, to, promo){
 /* ---------------- Motor ---------------- */
 function setEngineTag(txt){ document.getElementById('engineTag').textContent = txt; }
 
+function makeWorker(url){
+  const blob = new Blob(["importScripts('" + url + "');"], {type:'application/javascript'});
+  return new Worker(URL.createObjectURL(blob));
+}
+
 function loadEngine(){
   return new Promise(resolve=>{
     let i = 0;
+
     const tryNext = ()=>{
       if(i >= ENGINE_URLS.length) return resolve(null);
       const url = ENGINE_URLS[i++];
+
       let w;
-      try { w = new Worker(url); } catch(e){ return tryNext(); }
+      try { w = makeWorker(url); } catch(e){ return tryNext(); }
 
       let done = false;
       const fail = ()=>{
@@ -218,17 +232,20 @@ function loadEngine(){
         try { w.terminate(); } catch(e){}
         tryNext();
       };
-      const timer = setTimeout(fail, 9000);
+
+      const timer = setTimeout(fail, 15000);
       w.onerror = fail;
       w.onmessage = ev=>{
         const line = typeof ev.data === 'string' ? ev.data : '';
         if(!done && line.indexOf('uciok') >= 0){
           done = true; clearTimeout(timer);
+          w.onmessage = null;
           resolve(w);
         }
       };
       w.postMessage('uci');
     };
+
     tryNext();
   });
 }
@@ -246,22 +263,34 @@ function skillFor(e){
 function engineMove(fen, e){
   return new Promise(resolve=>{
     if(!engine) return resolve(null);
+
     const capped = Math.max(1320, Math.min(3190, e));
+    let settled = false;
+
+    const finish = bm=>{
+      if(settled) return;
+      settled = true;
+      engine.removeEventListener('message', handler);
+      clearTimeout(timer);
+      resolve(bm);
+    };
+
     const handler = ev=>{
       const line = typeof ev.data === 'string' ? ev.data : '';
       if(line.indexOf('bestmove') === 0){
-        engine.removeEventListener('message', handler);
         const bm = line.split(/\s+/)[1];
-        resolve(bm && bm !== '(none)' && bm !== '0000' ? bm : null);
+        finish(bm && bm !== '(none)' && bm !== '0000' ? bm : null);
       }
     };
+
+    const timer = setTimeout(()=>finish(null), 12000);
+
     engine.addEventListener('message', handler);
     engine.postMessage('setoption name UCI_LimitStrength value true');
     engine.postMessage('setoption name UCI_Elo value ' + capped);
     engine.postMessage('setoption name Skill Level value ' + skillFor(e));
     engine.postMessage('position fen ' + fen);
     engine.postMessage('go movetime ' + (e < 1000 ? 250 : 700));
-    setTimeout(()=>{ engine.removeEventListener('message', handler); resolve(null); }, 12000);
   });
 }
 
@@ -276,7 +305,7 @@ function fallbackMove(g, e){
     if(m.flags.indexOf('e') >= 0) sc += 100;
     if(m.san.indexOf('#') >= 0) sc += 10000;
     if(m.san.indexOf('+') >= 0) sc += 60;
-    return {m, sc: sc + Math.random() * noise};
+    return {m: m, sc: sc + Math.random() * noise};
   }).sort((a,b)=>b.sc - a.sc);
   return scored[0].m;
 }
@@ -300,8 +329,13 @@ function botTurn(){
     }
 
     if(!mv && bm){
-      mv = game.move({from: bm.slice(0,2), to: bm.slice(2,4), promotion: bm[4] || 'q'});
+      mv = game.move({
+        from: bm.slice(0,2),
+        to: bm.slice(2,4),
+        promotion: bm[4] || 'q'
+      });
     }
+
     if(!mv){
       const fb = fallbackMove(game, elo);
       if(fb) mv = game.move({from: fb.from, to: fb.to, promotion: fb.promotion || 'q'});
@@ -317,7 +351,8 @@ function botTurn(){
 const eloSel = document.getElementById('eloSel');
 for(let e = 100; e <= 2000; e += 100){
   const o = document.createElement('option');
-  o.value = e; o.textContent = 'ELO ' + e;
+  o.value = e;
+  o.textContent = 'ELO ' + e;
   if(e === 800) o.selected = true;
   eloSel.appendChild(o);
 }
@@ -357,7 +392,7 @@ setEngineTag('Conectando con Stockfish…');
 loadEngine().then(w=>{
   if(w){
     engine = w;
-    setEngineTag('Stockfish activo · niveles reales de 100 a 2000');
+    setEngineTag('Stockfish activo · niveles de 100 a 2000');
   } else {
     setEngineTag('Stockfish no cargó · usando motor de respaldo (ELO aproximado)');
   }
